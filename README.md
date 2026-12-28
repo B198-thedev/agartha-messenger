@@ -6,6 +6,8 @@
 ![Backend](https://img.shields.io/badge/Backend-Firebase%20RTDB-ffca28?style=flat-square&logo=firebase&logoColor=black)
 ![UI](https://img.shields.io/badge/UI-Liquid%20Glass%2060fps-38bdf8?style=flat-square)
 
+**[Live App (GitHub Pages)](https://b198-thedev.github.io/agartha-messenger/agartha-web/)**
+
 An end-to-end encrypted (E2EE) Progressive Web App (PWA) messenger built for private friend groups, featuring multi-device group key synchronization, voice calls, place/venue recommendations, and a custom 60 fps **Liquid Glass** optical UI engine.
 
 ---
