@@ -1,0 +1,212 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "authLinks": {
+      "$uid": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.uid === $uid || auth.token.admin === true)",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && ((auth.uid === $uid && !data.exists()) || auth.token.admin === true)",
+        ".validate": "newData.hasChildren(['userId', 'linkedAt']) && newData.child('userId').isString() && newData.child('userId').val().length >= 1 && newData.child('userId').val().length <= 128 && newData.child('linkedAt').isNumber()"
+      }
+    },
+
+    "config": {
+      "adminHash": {
+        ".read": false,
+        ".write": false
+      },
+      "mainGroup": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "description": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        }
+      },
+      "mainGroupKeys": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        "keyMeta": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'"
+        },
+        "$slot": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || $slot === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $slot || !data.exists())"
+        }
+      },
+      "drive": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true"
+      },
+      "ai": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true"
+      },
+      "aiBridgeStatus": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true"
+      },
+      "turn": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true"
+      }
+    },
+
+    "invites": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
+      "$code": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || (data.child('active').val() === true && newData.child('active').val() === false && newData.child('claimedByUid').val() === auth.uid))"
+      }
+    },
+
+    "users": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+      "$userId": {
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || $userId === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $userId || (!data.exists() && newData.child('ownerUid').val() === auth.uid && newData.child('isAdmin').val() === false))",
+        "isAdmin": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
+          ".validate": "newData.isBoolean()"
+        },
+        "active": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
+          ".validate": "newData.isBoolean()"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "nickname": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "bio": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        }
+      }
+    },
+
+    "customGroups": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+      "$groupId": {
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || !data.exists() || data.child('members').child(auth.uid).val() === true || data.child('members').child(root.child('authLinks').child(auth.uid).child('userId').val()).val() === true)"
+      }
+    },
+
+    "chats": {
+      "$roomId": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        "messages": {
+          ".indexOn": ["timestamp"],
+          "$msgId": {
+            ".validate": "newData.hasChildren(['senderId', 'timestamp'])",
+            "senderId": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128"
+            },
+            "timestamp": {
+              ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 86400000"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length <= 2000"
+            }
+          }
+        }
+      }
+    },
+
+    "announcements": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true"
+    },
+
+    "friendRequests": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+      "$reqId": {
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'"
+      }
+    },
+
+    "calls": {
+      "$callId": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'"
+      }
+    },
+
+    "incomingCalls": {
+      "$userId": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || $userId === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $userId)",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'"
+      }
+    },
+
+    "places": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+      "$placeId": {
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".validate": "newData.hasChildren(['name', 'addedBy', 'timestamp'])",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100"
+        },
+        "addedBy": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128"
+        },
+        "timestamp": {
+          ".validate": "(newData.isNumber() && newData.val() > 0 && newData.val() <= now + 86400000) || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 64)"
+        }
+      }
+    },
+
+    "recommendations": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+      "$recId": {
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".validate": "newData.hasChildren(['title', 'timestamp'])",
+        "title": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 120"
+        },
+        "timestamp": {
+          ".validate": "(newData.isNumber() && newData.val() > 0 && newData.val() <= now + 86400000) || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 64)"
+        }
+      }
+    },
+
+    "aiDrafts": {
+      "$userId": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || $userId === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $userId)",
+        "$draftId": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || $userId === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $userId)",
+          ".validate": "newData.hasChildren(['title', 'timestamp'])",
+          "title": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 120"
+          },
+          "timestamp": {
+            ".validate": "(newData.isNumber() && newData.val() > 0 && newData.val() <= now + 86400000) || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 64)"
+          }
+        }
+      }
+    },
+
+    "aiRequests": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+      "$reqId": {
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        ".validate": "newData.hasChildren(['requesterId', 'status', 'createdAt'])",
+        "requesterId": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128"
+        },
+        "status": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 32"
+        },
+        "createdAt": {
+          ".validate": "(newData.isNumber() && newData.val() > 0 && newData.val() <= now + 86400000) || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 64)"
+        }
+      }
+    },
+
+    "aiTraining": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true"
+    }
+  }
+}

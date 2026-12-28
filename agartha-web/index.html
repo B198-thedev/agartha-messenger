@@ -66,7 +66,7 @@
           <input id="login-username" type="text" placeholder="Örn. Ahmet" maxlength="24" autocomplete="username" required />
 
           <label for="login-code">Şifre / Admin Kodu</label>
-          <input id="login-code" type="text" placeholder="Kendi şifreni veya Admin kodunu gir" autocomplete="current-password" required />
+          <input id="login-code" type="password" placeholder="Kendi şifreni veya Admin kodunu gir" autocomplete="current-password" required />
 
           <div id="login-error" class="error-text hidden"></div>
           <button type="submit" class="btn-primary">Giriş Yap</button>
@@ -86,7 +86,7 @@
           <input id="reg-nickname" type="text" placeholder="Örn. Arda" maxlength="24" autocomplete="nickname" required />
 
           <label for="reg-password">Şifre Belirle</label>
-          <input id="reg-password" type="text" placeholder="Kendi şifreni oluştur" minlength="3" maxlength="40" autocomplete="new-password" required />
+          <input id="reg-password" type="password" placeholder="Kendi şifreni oluştur" minlength="3" maxlength="40" autocomplete="new-password" required />
 
           <label for="reg-invite">Erişim / Davet Kodu</label>
           <input id="reg-invite" type="text" placeholder="Admin'den aldığın kod (AGAR-XXXX)" autocomplete="off" required />
@@ -1139,6 +1139,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="./firebase-config.js"></script>
+  <script src="./auth-migration.js"></script>
   <script src="./liquid-glass.js"></script>
   <script src="./app.js"></script>
 </body>
