@@ -577,14 +577,17 @@ const chatView = document.getElementById("chat-view");
 
 const configWarning = document.getElementById("config-warning");
 const loginForm = document.getElementById("login-form");
+const loginEmail = document.getElementById("login-email");
 const loginUsername = document.getElementById("login-username");
 const loginCode = document.getElementById("login-code");
+const forgotPasswordBtn = document.getElementById("forgot-password-btn");
 const loginError = document.getElementById("login-error");
 
 const registerForm = document.getElementById("register-form");
 const regAvatarPreview = document.getElementById("reg-avatar-preview");
 const regAvatarInput = document.getElementById("reg-avatar-input");
 const regAvatarBtn = document.getElementById("reg-avatar-btn");
+const regEmail = document.getElementById("reg-email");
 const regUsername = document.getElementById("reg-username");
 const regNickname = document.getElementById("reg-nickname");
 const regPassword = document.getElementById("reg-password");
@@ -1752,6 +1755,12 @@ function clearLoginFailures() {
 async function ensureFirebaseAuthSession() {
   if (typeof firebase === "undefined" || typeof firebase.auth !== "function") return null;
   const auth = firebase.auth();
+  if (window.AgarthaAuth && AgarthaAuth.isNonAnonymousUser(auth.currentUser)) {
+    return auth.currentUser;
+  }
+  if (window.AgarthaAuth && AgarthaAuth.isStrictEmailAuth()) {
+    return null;
+  }
   if (auth.currentUser) return auth.currentUser;
   try {
     const cred = await auth.signInAnonymously();
@@ -2770,9 +2779,13 @@ loginForm.addEventListener("submit", async (e) => {
     return;
   }
 
+  const email = loginEmail ? loginEmail.value.trim() : "";
   const username = loginUsername.value.trim();
   const code = loginCode.value.trim();
-  if (!username || !code) return;
+  if (!code || (!email && !username)) {
+    showError("Lütfen e-posta (veya kullanıcı adı) ile şifrenizi girin.");
+    return;
+  }
 
   const waitSec = checkLoginRateLimit();
   if (waitSec > 0) {
@@ -2781,6 +2794,124 @@ loginForm.addEventListener("submit", async (e) => {
   }
 
   try {
+    // 1) Firebase Email/Password Auth (önerilen ve kalıcı güvenli yöntem)
+    if (window.AgarthaAuth && email) {
+      let fbUser = null;
+      let justCreated = false;
+      try {
+        fbUser = await AgarthaAuth.signInWithEmail(email, code);
+      } catch (authErr) {
+        const canLinkLegacy =
+          !AgarthaAuth.isStrictEmailAuth() &&
+          username &&
+          (authErr.code === "auth/user-not-found" ||
+            authErr.code === "auth/invalid-credential" ||
+            authErr.code === "auth/invalid-login-credentials");
+        if (!canLinkLegacy) {
+          recordFailedLogin();
+          showError("E-posta veya şifre hatalı.");
+          return;
+        }
+        // Hybrid geçiş: mevcut eski kullanıcıyı doğrula ve Email/Password hesabına bağla
+        await ensureFirebaseAuthSession();
+        const codeHashLegacy = await sha256(code);
+        const usersSnapLegacy = await state.db.ref("users").once("value");
+        const legacyUsers = usersSnapLegacy.val() || {};
+        const match = Object.entries(legacyUsers).find(
+          ([, u]) => String(u.name || "").trim().toLowerCase() === username.toLowerCase()
+        );
+        if (!match || !(await verifyUserSecret(code, match[1], codeHashLegacy))) {
+          recordFailedLogin();
+          showError("Eski hesap bilgileri doğrulanamadı.");
+          return;
+        }
+        if (code.length < 6) {
+          showError("Firebase Email/Password için şifreniz en az 6 karakter olmalı. Önce şifrenizi güncelleyin.");
+          return;
+        }
+        fbUser = await AgarthaAuth.registerWithEmail(email, code);
+        justCreated = true;
+        await AgarthaAuth.linkLegacyUser(state.db, fbUser, match[0]);
+        await state.db.ref("users/" + match[0]).update({ ownerUid: fbUser.uid }).catch(() => {});
+        await AgarthaAuth.clearLegacyPasswordFields(state.db, match[0]).catch(() => {});
+      }
+
+      clearLoginFailures();
+      const isTokenAdmin = await AgarthaAuth.isAdminFromToken(fbUser, true).catch(() => false);
+      let resolvedId = await AgarthaAuth.resolveLinkedUserId(state.db, fbUser);
+      if (!resolvedId) {
+        resolvedId = fbUser.uid;
+      }
+      const userSnap = await state.db.ref("users/" + resolvedId).once("value");
+      let userData = userSnap.val();
+      if (!userData && username && !AgarthaAuth.isStrictEmailAuth() && !justCreated) {
+        const usersSnapCheck = await state.db.ref("users").once("value");
+        const matchEntry = Object.entries(usersSnapCheck.val() || {}).find(
+          ([, u]) => String(u.name || "").trim().toLowerCase() === username.toLowerCase()
+        );
+        if (matchEntry) {
+          resolvedId = matchEntry[0];
+          userData = matchEntry[1];
+          await AgarthaAuth.linkLegacyUser(state.db, fbUser, resolvedId).catch(() => {});
+          await state.db.ref("users/" + resolvedId).update({ ownerUid: fbUser.uid }).catch(() => {});
+          await AgarthaAuth.clearLegacyPasswordFields(state.db, resolvedId).catch(() => {});
+        }
+      }
+      if (!userData && isTokenAdmin) {
+        const adminName = username || (fbUser.email ? fbUser.email.split("@")[0] : "Admin");
+        userData = {
+          name: adminName,
+          nickname: adminName,
+          isAdmin: true,
+          active: true,
+          online: true,
+          inMainGroup: true,
+          ownerUid: fbUser.uid,
+          joinedAt: Date.now()
+        };
+        await state.db.ref("users/" + resolvedId).set(userData);
+        await AgarthaAuth.linkLegacyUser(state.db, fbUser, resolvedId).catch(() => {});
+      }
+      if (!userData) {
+        showError("Bu e-posta hesabı bir Agartha profiliyle eşleştirilmemiş. İlk bağlantıda kullanıcı adınızı da girin.");
+        return;
+      }
+      if (userData.active === false) {
+        showError("Erişiminiz yönetici tarafından askıya alınmış.");
+        return;
+      }
+      const finalIsAdmin = isTokenAdmin || Boolean(userData.isAdmin);
+      await state.db.ref("users/" + resolvedId).update({ online: true }).catch(() => {});
+      state.user = {
+        id: resolvedId,
+        name: userData.name,
+        nickname: userData.nickname || "",
+        isAdmin: finalIsAdmin,
+        inMainGroup: userData.inMainGroup !== false,
+        friends: userData.friends || {},
+        friendsInit: Boolean(userData.friendsInit),
+        friendCode: userData.friendCode || "",
+        avatarData: sanitizeMediaSrc(userData.avatarData, "image"),
+        bubbleColor: userData.bubbleColor || "",
+        bio: userData.bio || "",
+        statusEmoji: userData.statusEmoji || "",
+        bannerColor: userData.bannerColor || "",
+        chatBgData: sanitizeChatBgData(userData.chatBgData)
+      };
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({ id: resolvedId, name: userData.name, isAdmin: finalIsAdmin })
+      );
+      state.pendingLoginSecret = code;
+      enterMainApp();
+      return;
+    }
+
+    if (window.AgarthaAuth && AgarthaAuth.isStrictEmailAuth()) {
+      showError("Lütfen e-posta adresinizi girerek giriş yapın.");
+      return;
+    }
+
     await ensureFirebaseAuthSession();
     const codeHash = await sha256(code);
     const adminHashSnap = await state.db.ref("config/adminHash").once("value");
@@ -2912,6 +3043,23 @@ loginForm.addEventListener("submit", async (e) => {
   }
 });
 
+if (forgotPasswordBtn) {
+  forgotPasswordBtn.addEventListener("click", async () => {
+    clearError();
+    const email = loginEmail ? loginEmail.value.trim() : "";
+    if (!email || !window.AgarthaAuth) {
+      showError("Şifre sıfırlama için önce yukarıya e-posta adresinizi yazın.");
+      return;
+    }
+    try {
+      await AgarthaAuth.sendPasswordReset(email);
+      showError("Şifre sıfırlama bağlantısı e-posta adresinize gönderildi.");
+    } catch (err) {
+      showError("Sıfırlama hatası: " + (err.message || "Bağlantı sorunu"));
+    }
+  });
+}
+
 // Hesap Oluşturma İşlemi
 registerForm.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2927,25 +3075,35 @@ registerForm.addEventListener("submit", async (e) => {
     return;
   }
 
+  const email = regEmail ? regEmail.value.trim() : "";
   const username = regUsername.value.trim();
   const nickname = regNickname ? regNickname.value.trim() : "";
   const password = regPassword.value.trim();
   const rawCode = regInvite.value.replace(/[\u2010-\u2015\u2212]/g, "-").trim();
   const code = rawCode.toUpperCase();
   if (!username || !password || !code) return;
+  if (window.AgarthaAuth && AgarthaAuth.isStrictEmailAuth() && !email) {
+    showRegisterError("Lütfen geçerli bir e-posta adresi girin.");
+    return;
+  }
 
   if (!/^[A-Za-z0-9_-]{4,32}$/.test(code)) {
     showRegisterError("Erişim kodu biçimi geçersiz.");
     return;
   }
-  if (password.length < 4) {
-    showRegisterError("Şifre en az 4 karakter olmalıdır.");
+  if (password.length < 6) {
+    showRegisterError("Şifre en az 6 karakter olmalıdır.");
     return;
   }
 
   let claimedInviteRef = null;
+  let createdAuthUser = null;
   try {
-    await ensureFirebaseAuthSession();
+    if (window.AgarthaAuth && email) {
+      createdAuthUser = await AgarthaAuth.registerWithEmail(email, password);
+    } else {
+      await ensureFirebaseAuthSession();
+    }
 
     // Firebase RTDB transaction() dinleyicisiz yolda önce local cache (null) ile çağrılır;
     // aktif dinleyici tutarak sunucudan gelen gerçek değerin önbellekte olmasını sağlıyoruz.
@@ -2998,6 +3156,10 @@ registerForm.addEventListener("submit", async (e) => {
       const finalNickname = nickname || username;
 
       // Aynı davet kodunun eşzamanlı olarak iki kez kullanılmasını transaction ile engelle
+      const activeAuthUid =
+        (createdAuthUser && createdAuthUser.uid) ||
+        (typeof firebase !== "undefined" && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.uid) ||
+        null;
       const txResult = await inviteCtx.ref.transaction((current) => {
         if (!current || current.active !== true) return;
         return {
@@ -3005,6 +3167,7 @@ registerForm.addEventListener("submit", async (e) => {
           active: false,
           usedBy: finalNickname,
           claimedByUserId: userId,
+          claimedByUid: activeAuthUid,
           usedAt: Date.now()
         };
       });
@@ -3024,7 +3187,7 @@ registerForm.addEventListener("submit", async (e) => {
         initialFriends[invite.createdBy] = true;
       }
 
-      await state.db.ref("users/" + userId).set({
+      const newUserDoc = {
         name: username,
         nickname: finalNickname,
         isAdmin: false,
@@ -3034,12 +3197,20 @@ registerForm.addEventListener("submit", async (e) => {
         friendsInit: isPersonalOnly,
         friendCode,
         friends: initialFriends,
-        passwordSalt,
-        passwordHash,
-        hashAlgo: "pbkdf2-sha256-100k",
         avatarData,
         joinedAt: Date.now()
-      });
+      };
+      if (createdAuthUser) {
+        newUserDoc.ownerUid = createdAuthUser.uid;
+      } else {
+        newUserDoc.passwordSalt = passwordSalt;
+        newUserDoc.passwordHash = passwordHash;
+        newUserDoc.hashAlgo = "pbkdf2-sha256-100k";
+      }
+      await state.db.ref("users/" + userId).set(newUserDoc);
+      if (createdAuthUser && window.AgarthaAuth) {
+        await AgarthaAuth.linkLegacyUser(state.db, createdAuthUser, userId);
+      }
       claimedInviteRef = null;
 
       if (invite.createdBy && allUsers[invite.createdBy]) {
@@ -3070,8 +3241,11 @@ registerForm.addEventListener("submit", async (e) => {
   } catch (err) {
     if (claimedInviteRef) {
       await claimedInviteRef
-        .update({ active: true, usedBy: null, claimedByUserId: null, usedAt: null })
+        .update({ active: true, usedBy: null, claimedByUserId: null, claimedByUid: null, usedAt: null })
         .catch(() => {});
+    }
+    if (createdAuthUser && typeof createdAuthUser.delete === "function") {
+      await createdAuthUser.delete().catch(() => {});
     }
     showRegisterError("Kayıt hatası: " + (err.message || "Bağlantı sorunu"));
   }
@@ -3862,6 +4036,11 @@ async function logout() {
         }),
         new Promise((r) => setTimeout(r, 1200))
       ]);
+    } catch {}
+  }
+  if (typeof firebase !== "undefined" && typeof firebase.auth === "function") {
+    try {
+      await firebase.auth().signOut();
     } catch {}
   }
   localStorage.removeItem(SESSION_KEY);
