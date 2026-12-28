@@ -12,6 +12,14 @@ An end-to-end encrypted (E2EE) Progressive Web App (PWA) messenger built for pri
 
 ---
 
+## Screenshots
+
+| Liquid Glass Settings | Local Ollama AI Recommendations (E2EE) |
+| :---: | :---: |
+| <img src="docs/screenshots/agartha-settings.png" width="320" alt="Agartha Liquid Glass Settings" /> | <img src="docs/screenshots/agartha-ai.png" width="320" alt="Agartha Local AI Recommendations" /> |
+
+---
+
 ## Key Features
 
 - **End-to-End Encryption (Web Crypto API):** Client-side `ECDH (P-256)` key agreement and `AES-GCM-256` message encryption so plaintext stays on user devices.
