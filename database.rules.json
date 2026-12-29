@@ -65,6 +65,11 @@
       ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous'",
       "$userId": {
         ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || $userId === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $userId || (!data.exists() && newData.child('ownerUid').val() === auth.uid && newData.child('isAdmin').val() === false))",
+        "friends": {
+          "$friendId": {
+            ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.token.admin === true || $friendId === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $friendId || $userId === auth.uid || root.child('authLinks').child(auth.uid).child('userId').val() === $userId)"
+          }
+        },
         "isAdmin": {
           ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.admin === true",
           ".validate": "newData.isBoolean()"

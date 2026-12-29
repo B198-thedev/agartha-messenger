@@ -13,7 +13,7 @@
    * - "strict": After all members have linked their accounts and new RTDB rules
    *             are published, blocks anonymous auth completely.
    */
-  const MODE = "hybrid";
+  const MODE = "strict";
 
   function getAuth() {
     if (typeof firebase === "undefined" || typeof firebase.auth !== "function") {
