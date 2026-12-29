@@ -1,4 +1,4 @@
-const CACHE_NAME = "agartha-V2.27";
+const CACHE_NAME = "agartha-V2.28";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const ASSETS = [
   "./liquid-glass.js",
   "./app.js",
   "./firebase-config.js",
+  "./auth-migration.js",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png"

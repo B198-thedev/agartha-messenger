@@ -2796,31 +2796,58 @@ loginForm.addEventListener("submit", async (e) => {
   try {
     // 1) Firebase Email/Password Auth (önerilen ve kalıcı güvenli yöntem)
     if (window.AgarthaAuth && email) {
+      const findVerifiedLegacyMatch = async (targetUsername, secretInput) => {
+        const codeHashLegacy = await sha256(secretInput);
+        const [usersSnapLegacy, adminHashSnapLegacy] = await Promise.all([
+          state.db.ref("users").once("value"),
+          state.db.ref("config/adminHash").once("value").catch(() => ({ val: () => null }))
+        ]);
+        const legacyUsers = usersSnapLegacy.val() || {};
+        const savedLegacyAdminHash = adminHashSnapLegacy && adminHashSnapLegacy.val ? adminHashSnapLegacy.val() : null;
+        const candidates = Object.entries(legacyUsers).filter(
+          ([, u]) => String((u && u.name) || "").trim().toLowerCase() === targetUsername.toLowerCase()
+        );
+        for (const entry of candidates) {
+          const [, rec] = entry;
+          if (await verifyUserSecret(secretInput, rec, codeHashLegacy)) {
+            return entry;
+          }
+          if (
+            rec &&
+            rec.isAdmin &&
+            savedLegacyAdminHash &&
+            constantTimeEqual(codeHashLegacy, savedLegacyAdminHash)
+          ) {
+            return entry;
+          }
+        }
+        return null;
+      };
+
       let fbUser = null;
       let justCreated = false;
+      let verifiedLegacyId = null;
       try {
         fbUser = await AgarthaAuth.signInWithEmail(email, code);
       } catch (authErr) {
-        const canLinkLegacy =
-          !AgarthaAuth.isStrictEmailAuth() &&
-          username &&
-          (authErr.code === "auth/user-not-found" ||
-            authErr.code === "auth/invalid-credential" ||
-            authErr.code === "auth/invalid-login-credentials");
+        const isNotFoundOrBadCred =
+          authErr.code === "auth/user-not-found" ||
+          authErr.code === "auth/invalid-credential" ||
+          authErr.code === "auth/invalid-login-credentials";
+        if (!AgarthaAuth.isStrictEmailAuth() && !username && isNotFoundOrBadCred) {
+          showError("Bu e-posta henüz bağlı değilse ilk eşleştirme için 'Kullanıcı Adı' alanını da doldurun.");
+          return;
+        }
+        const canLinkLegacy = !AgarthaAuth.isStrictEmailAuth() && username && isNotFoundOrBadCred;
         if (!canLinkLegacy) {
           recordFailedLogin();
           showError("E-posta veya şifre hatalı.");
           return;
         }
-        // Hybrid geçiş: mevcut eski kullanıcıyı doğrula ve Email/Password hesabına bağla
+        // Hybrid geçiş: mevcut eski kullanıcıyı (admin dahil) doğrula ve Email/Password hesabına bağla
         await ensureFirebaseAuthSession();
-        const codeHashLegacy = await sha256(code);
-        const usersSnapLegacy = await state.db.ref("users").once("value");
-        const legacyUsers = usersSnapLegacy.val() || {};
-        const match = Object.entries(legacyUsers).find(
-          ([, u]) => String(u.name || "").trim().toLowerCase() === username.toLowerCase()
-        );
-        if (!match || !(await verifyUserSecret(code, match[1], codeHashLegacy))) {
+        const match = await findVerifiedLegacyMatch(username, code);
+        if (!match) {
           recordFailedLogin();
           showError("Eski hesap bilgileri doğrulanamadı.");
           return;
@@ -2829,30 +2856,51 @@ loginForm.addEventListener("submit", async (e) => {
           showError("Firebase Email/Password için şifreniz en az 6 karakter olmalı. Önce şifrenizi güncelleyin.");
           return;
         }
-        fbUser = await AgarthaAuth.registerWithEmail(email, code);
-        justCreated = true;
-        await AgarthaAuth.linkLegacyUser(state.db, fbUser, match[0]);
-        await state.db.ref("users/" + match[0]).update({ ownerUid: fbUser.uid }).catch(() => {});
-        await AgarthaAuth.clearLegacyPasswordFields(state.db, match[0]).catch(() => {});
+        try {
+          fbUser = await AgarthaAuth.registerWithEmail(email, code);
+          justCreated = true;
+        } catch (regErr) {
+          if (regErr && regErr.code === "auth/email-already-in-use") {
+            showError("Bu e-posta zaten kayıtlı ama şifresi farklı. 'Şifremi Unuttum' ile sıfırlayıp tekrar deneyin.");
+            return;
+          }
+          throw regErr;
+        }
+        try {
+          await AgarthaAuth.linkLegacyUser(state.db, fbUser, match[0]);
+          verifiedLegacyId = match[0];
+          await state.db.ref("users/" + match[0]).update({ ownerUid: fbUser.uid }).catch(() => {});
+          await AgarthaAuth.clearLegacyPasswordFields(state.db, match[0]).catch(() => {});
+        } catch (linkErr) {
+          if (justCreated && fbUser && typeof fbUser.delete === "function") {
+            await fbUser.delete().catch(() => {});
+          }
+          throw linkErr;
+        }
       }
 
       clearLoginFailures();
       const isTokenAdmin = await AgarthaAuth.isAdminFromToken(fbUser, true).catch(() => false);
-      let resolvedId = await AgarthaAuth.resolveLinkedUserId(state.db, fbUser);
+      let resolvedId = verifiedLegacyId || (await AgarthaAuth.resolveLinkedUserId(state.db, fbUser));
       if (!resolvedId) {
         resolvedId = fbUser.uid;
       }
       const userSnap = await state.db.ref("users/" + resolvedId).once("value");
       let userData = userSnap.val();
       if (!userData && username && !AgarthaAuth.isStrictEmailAuth() && !justCreated) {
-        const usersSnapCheck = await state.db.ref("users").once("value");
-        const matchEntry = Object.entries(usersSnapCheck.val() || {}).find(
-          ([, u]) => String(u.name || "").trim().toLowerCase() === username.toLowerCase()
-        );
+        let matchEntry = null;
+        if (isTokenAdmin) {
+          const usersSnapCheck = await state.db.ref("users").once("value");
+          matchEntry = Object.entries(usersSnapCheck.val() || {}).find(
+            ([, u]) => String((u && u.name) || "").trim().toLowerCase() === username.toLowerCase()
+          ) || null;
+        } else {
+          matchEntry = await findVerifiedLegacyMatch(username, code);
+        }
         if (matchEntry) {
           resolvedId = matchEntry[0];
           userData = matchEntry[1];
-          await AgarthaAuth.linkLegacyUser(state.db, fbUser, resolvedId).catch(() => {});
+          await AgarthaAuth.linkLegacyUser(state.db, fbUser, resolvedId);
           await state.db.ref("users/" + resolvedId).update({ ownerUid: fbUser.uid }).catch(() => {});
           await AgarthaAuth.clearLegacyPasswordFields(state.db, resolvedId).catch(() => {});
         }
